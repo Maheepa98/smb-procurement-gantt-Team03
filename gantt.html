@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SMB Procurement Platform — Gantt Chart</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #ffffff;
+    --surface:   #f6f8fa;
+    --border:    #d0d7de;
+    --border-lt: #eaeef2;
+    --text-pri:  #1f2328;
+    --text-sec:  #656d76;
+    --text-mut:  #9198a1;
+
+    --feat-h:    36px;
+    --task-h:    26px;
+    --sec-h:     32px;
+    --label-w:   280px;
+    --week-w:    72px;
+    --risk-w:    96px;
+    --pad:       16px;
+
+    --ph-define:   #a5b4fc;
+    --ph-design:   #818cf8;
+    --ph-review:   #6366f1;
+    --ph-build:    #34d399;
+    --ph-test:     #fbbf24;
+    --ph-deploy:   #f87171;
+
+    --layer-data-bg:    #f0fff8;
+    --layer-data-acc:   #0d7a55;
+    --layer-be-bg:      #f5f3ff;
+    --layer-be-acc:     #4f46e5;
+    --layer-fe-bg:      #fff7ed;
+    --layer-fe-acc:     #c2410c;
+    --layer-infra-bg:   #f6f8fa;
+    --layer-infra-acc:  #57606a;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                 "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    background: var(--bg);
+    color: var(--text-pri);
+    min-height: 100vh;
+  }
+
+  /* ── page header ─────────────────────────────────────────────────────── */
+  .page-header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 24px 16px;
+  }
+  .page-header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-pri);
+    margin-bottom: 6px;
+  }
+  .page-header p {
+    font-size: 13px;
+    color: var(--text-sec);
+    margin-bottom: 14px;
+  }
+  .stats-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .stat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 500;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-sec);
+  }
+  .stat-chip strong { color: var(--text-pri); font-weight: 600; }
+
+  /* ── controls ────────────────────────────────────────────────────────── */
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--border-lt);
+    background: var(--bg);
+    flex-wrap: wrap;
+  }
+  .controls label { font-size: 12px; color: var(--text-sec); white-space: nowrap; }
+  .controls select, .controls input[type=range] {
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    background: var(--bg);
+    color: var(--text-pri);
+    cursor: pointer;
+  }
+  .controls input[type=range] { padding: 0; width: 100px; cursor: pointer; }
+  .btn-tog {
+    font-size: 12px;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text-sec);
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .btn-tog:hover { background: var(--surface); color: var(--text-pri); }
+  .btn-tog.active { background: #1f2328; color: #fff; border-color: #1f2328; }
+  .sep { height: 20px; width: 1px; background: var(--border); }
+  .spacer { flex: 1; }
+
+  /* ── legend ──────────────────────────────────────────────────────────── */
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 8px 24px;
+    border-bottom: 1px solid var(--border-lt);
+    background: var(--bg);
+    flex-wrap: wrap;
+  }
+  .legend-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .legend-label { font-size: 11px; font-weight: 600; color: var(--text-mut); text-transform: uppercase; letter-spacing: .5px; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-sec); }
+  .swatch { width: 14px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .risk-swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── gantt wrapper ───────────────────────────────────────────────────── */
+  .gantt-outer {
+    overflow-x: auto;
+    overflow-y: auto;
+    max-height: calc(100vh - 220px);
+    position: relative;
+  }
+  .gantt-inner {
+    min-width: fit-content;
+    position: relative;
+  }
+
+  /* ── sticky header row ───────────────────────────────────────────────── */
+  .axis-row {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--bg);
+    border-bottom: 2px solid var(--border);
+    user-select: none;
+  }
+  .axis-label {
+    width: var(--label-w);
+    min-width: var(--label-w);
+    padding: 0 var(--pad);
+    display: flex;
+    align-items: flex-end;
+    padding-bottom: 6px;
+    border-right: 1px solid var(--border);
+    position: sticky;
+    left: 0;
+    background: var(--bg);
+    z-index: 31;
+  }
+  .axis-label span { font-size: 11px; font-weight: 600; color: var(--text-mut); text-transform: uppercase; letter-spacing: .5px; }
+  .axis-weeks {
+    display: flex;
+    flex: 1;
+  }
+  .week-cell {
+    min-width: var(--week-w);
+    width: var(--week-w);
+    text-align: center;
+    border-right: 1px solid var(--border-lt);
+    padding-bottom: 4px;
+    position: relative;
+  }
+  .week-cell .month-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-mut);
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .week-cell .week-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-sec);
+  }
+  .week-cell.month-start { border-left: 1px solid var(--border); }
+  .axis-risk {
+    width: var(--risk-w);
+    min-width: var(--risk-w);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 6px;
+    border-left: 1px solid var(--border);
+  }
+  .axis-risk span { font-size: 11px; font-weight: 600; color: var(--text-mut); text-transform: uppercase; letter-spacing: .5px; }
+
+  /* ── section row ─────────────────────────────────────────────────────── */
+  .sec-row {
+    display: flex;
+    align-items: stretch;
+    position: sticky;
+    top: 49px;
+    z-index: 20;
+    border-bottom: 1px solid var(--border);
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sec-row:first-child { margin-top: 0; }
+  .sec-label {
+    width: var(--label-w);
+    min-width: var(--label-w);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 var(--pad);
+    height: var(--sec-h);
+    border-right: 1px solid var(--border);
+    position: sticky;
+    left: 0;
+    z-index: 21;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+  }
+  .sec-accent { width: 3px; height: 16px; border-radius: 2px; flex-shrink: 0; }
+  .sec-chart { flex: 1; display: flex; align-items: center; position: relative; }
+  .sec-bar-bg { position: absolute; height: 4px; border-radius: 2px; opacity: .25; }
+  .sec-meta { font-size: 11px; color: var(--text-mut); font-weight: 400; margin-left: 6px; text-transform: none; letter-spacing: 0; }
+  .sec-toggle { font-size: 10px; margin-left: auto; padding-right: 4px; transition: transform .2s; }
+  .sec-risk { width: var(--risk-w); min-width: var(--risk-w); border-left: 1px solid var(--border); }
+
+  /* ── feature row ─────────────────────────────────────────────────────── */
+  .feat-row {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--border-lt);
+    cursor: pointer;
+    transition: background .1s;
+  }
+  .feat-row:hover { background: var(--surface); }
+  .feat-row.expanded .feat-chevron { transform: rotate(90deg); }
+  .feat-label {
+    width: var(--label-w);
+    min-width: var(--label-w);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 var(--pad) 0 28px;
+    height: var(--feat-h);
+    border-right: 1px solid var(--border-lt);
+    position: sticky;
+    left: 0;
+    background: inherit;
+    z-index: 10;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .feat-id { font-size: 10px; color: var(--text-mut); font-weight: 600; min-width: 28px; }
+  .feat-chevron { font-size: 9px; color: var(--text-mut); transition: transform .2s; flex-shrink: 0; }
+  .feat-chart { flex: 1; position: relative; display: flex; align-items: center; }
+  .feat-bar {
+    position: absolute;
+    height: 20px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: white;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: opacity .15s;
+  }
+  .feat-bar:hover { opacity: .85; }
+  .feat-meta { position: absolute; font-size: 9.5px; color: var(--text-mut); white-space: nowrap; }
+  .feat-risk {
+    width: var(--risk-w);
+    min-width: var(--risk-w);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-left: 1px solid var(--border-lt);
+  }
+
+  /* ── task row ────────────────────────────────────────────────────────── */
+  .task-rows { overflow: hidden; }
+  .task-row {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--border-lt);
+    background: #fdfdfd;
+    transition: background .1s;
+  }
+  .task-row:hover { background: #f3f4f6; }
+  .task-label {
+    width: var(--label-w);
+    min-width: var(--label-w);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 var(--pad) 0 40px;
+    height: var(--task-h);
+    border-right: 1px solid var(--border-lt);
+    position: sticky;
+    left: 0;
+    background: inherit;
+    z-index: 10;
+  }
+  .task-tid { font-size: 9px; color: var(--text-mut); font-weight: 600; min-width: 30px; font-family: "SFMono-Regular",Consolas,monospace; }
+  .task-name { font-size: 11.5px; color: var(--text-sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task-chart { flex: 1; position: relative; display: flex; align-items: center; }
+  .task-bar {
+    position: absolute;
+    height: 14px;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .task-bar-label { font-size: 8.5px; color: rgba(0,0,0,.55); font-weight: 700; white-space: nowrap; }
+  .task-dep-type {
+    position: absolute;
+    font-size: 7.5px;
+    font-weight: 700;
+    border-radius: 2px;
+    padding: 0 2px;
+    background: rgba(0,0,0,.07);
+    color: var(--text-mut);
+    top: 2px;
+  }
+  .task-mile {
+    position: absolute;
+    width: 9px; height: 9px;
+    transform: rotate(45deg);
+    background: #1f2328;
+    opacity: .8;
+  }
+  .task-risk {
+    width: var(--risk-w);
+    min-width: var(--risk-w);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-left: 1px solid var(--border-lt);
+  }
+  .risk-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+  /* ── risk pill ───────────────────────────────────────────────────────── */
+  .risk-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 9px;
+    border-radius: 20px;
+    white-space: nowrap;
+    border-width: 1px;
+    border-style: solid;
+  }
+  .risk-VeryHigh { background:#ffe4e1; border-color:#f87171; color:#991b1b; }
+  .risk-High     { background:#fff3d6; border-color:#f59e0b; color:#78350f; }
+  .risk-Medium   { background:#d1fae5; border-color:#34d399; color:#065f46; }
+  .risk-Low      { background:#dbeafe; border-color:#60a5fa; color:#1e3a5f; }
+
+  /* ── week grid overlay ───────────────────────────────────────────────── */
+  .grid-col {
+    position: absolute;
+    top: 0; bottom: 0;
+    pointer-events: none;
+    border-right: 1px solid var(--border-lt);
+  }
+  .grid-col.month-start { border-right: 1px solid var(--border); }
+
+  /* tooltip */
+  .tooltip {
+    position: fixed;
+    background: #1f2328;
+    color: #fff;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    pointer-events: none;
+    z-index: 9999;
+    max-width: 260px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.3);
+    display: none;
+    line-height: 1.7;
+  }
+  .tooltip-title { font-weight: 600; margin-bottom: 4px; font-size: 13px; }
+
+  /* ── phase filter chips ──────────────────────────────────────────────── */
+  .phase-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 9px 2px 7px; border-radius: 20px;
+    font-size: 11px; font-weight: 500;
+    border: 1px solid transparent; cursor: pointer;
+    opacity: .45; transition: opacity .15s;
+  }
+  .phase-chip.on { opacity: 1; }
+  .phase-chip .dot { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* ── scroll hint ─────────────────────────────────────────────────────── */
+  .scroll-hint {
+    text-align: center; font-size: 11px; color: var(--text-mut);
+    padding: 6px; background: var(--surface);
+    border-top: 1px solid var(--border-lt);
+  }
+</style>
+</head>
+<body>
+
+<!-- PAGE HEADER -->
+<div class="page-header">
+  <h1>📦 SMB Procurement Platform — Delivery Plan</h1>
+  <p>Dependency-driven schedule computed by CPM forward-pass across FS / SS / FF dependencies. All 249 tasks visible — click any feature row to expand.</p>
+  <div class="stats-row">
+    <span class="stat-chip"><strong>21</strong> features</span>
+    <span class="stat-chip"><strong>249</strong> tasks</span>
+    <span class="stat-chip"><strong>838</strong> man-days</span>
+    <span class="stat-chip"><strong>~12 weeks</strong> duration</span>
+    <span class="stat-chip"><strong>78</strong> milestones</span>
+    <span class="stat-chip">4 architecture layers</span>
+  </div>
+</div>
+
+<!-- CONTROLS -->
+<div class="controls">
+  <label>Zoom</label>
+  <input type="range" id="zoomSlider" min="48" max="140" value="72" step="4">
+  <span id="zoomLabel" style="font-size:12px;color:var(--text-sec);min-width:28px">72px</span>
+  <div class="sep"></div>
+  <label>Filter risk:</label>
+  <select id="riskFilter">
+    <option value="all">All risks</option>
+    <option value="Very High">Very High</option>
+    <option value="High">High</option>
+    <option value="Medium">Medium</option>
+    <option value="Low">Low</option>
+  </select>
+  <div class="sep"></div>
+  <button class="btn-tog active" id="btnExpAll">Expand all</button>
+  <button class="btn-tog" id="btnColAll">Collapse all</button>
+  <div class="spacer"></div>
+  <span style="font-size:11px;color:var(--text-mut)">← scroll horizontally to see full timeline →</span>
+</div>
+
+<!-- LEGEND -->
+<div class="legend">
+  <span class="legend-label">Phase</span>
+  <div class="legend-group" id="phaseFilters">
+    <span class="legend-item phase-chip on" data-phase="Define" style="border-color:#a5b4fc;background:#eef2ff"><span class="dot" style="background:#a5b4fc"></span>Define</span>
+    <span class="legend-item phase-chip on" data-phase="Design" style="border-color:#818cf8;background:#eef2ff"><span class="dot" style="background:#818cf8"></span>Design</span>
+    <span class="legend-item phase-chip on" data-phase="Review" style="border-color:#6366f1;background:#eef2ff"><span class="dot" style="background:#6366f1"></span>Review</span>
+    <span class="legend-item phase-chip on" data-phase="Build"  style="border-color:#34d399;background:#ecfdf5"><span class="dot" style="background:#34d399"></span>Build</span>
+    <span class="legend-item phase-chip on" data-phase="Test"   style="border-color:#fbbf24;background:#fffbeb"><span class="dot" style="background:#fbbf24"></span>Test</span>
+    <span class="legend-item phase-chip on" data-phase="Deploy" style="border-color:#f87171;background:#fef2f2"><span class="dot" style="background:#f87171"></span>Deploy</span>
+  </div>
+  <div class="sep"></div>
+  <span class="legend-label">Risk</span>
+  <div class="legend-group">
+    <span class="legend-item"><span class="risk-dot" style="background:#f87171"></span>Very High</span>
+    <span class="legend-item"><span class="risk-dot" style="background:#f59e0b"></span>High</span>
+    <span class="legend-item"><span class="risk-dot" style="background:#34d399"></span>Medium</span>
+    <span class="legend-item"><span class="risk-dot" style="background:#60a5fa"></span>Low</span>
+  </div>
+  <div class="sep"></div>
+  <span class="legend-item"><span style="display:inline-block;width:9px;height:9px;transform:rotate(45deg);background:#1f2328;margin-right:4px"></span>Milestone</span>
+</div>
+
+<!-- GANTT -->
+<div class="gantt-outer" id="ganttOuter">
+  <div class="gantt-inner" id="ganttInner">
+    <!-- built by JS -->
+  </div>
+</div>
+<div class="scroll-hint">Scroll right for full 12-week timeline · Click feature rows to expand tasks · Hover bars for details</div>
+
+<!-- TOOLTIP -->
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const PROJ = 57;
+const WEEKS = 12;
+const DATA = [{"type": "feat", "id": "F01", "label": "Accounts", "layer": "Data Layer", "es": 0, "ef": 23, "md": 33, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E001", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "START", "dt": "-"}, {"type": "task", "id": "E002", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E001", "dt": "FS"}, {"type": "task", "id": "E003", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Accounts review complete", "dep": "E002", "dt": "FS"}, {"type": "task", "id": "E004", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E003", "dt": "FS"}, {"type": "task", "id": "E005", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E004", "dt": "SS"}, {"type": "task", "id": "E006", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E005", "dt": "SS"}, {"type": "task", "id": "E007", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E006", "dt": "FS"}, {"type": "task", "id": "E008", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Accounts testing complete", "dep": "E007", "dt": "FS"}, {"type": "task", "id": "E009", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E008", "dt": "FS"}, {"type": "task", "id": "E010", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Accounts deployed", "dep": "E009", "dt": "FS"}, {"type": "task", "id": "E011", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E010", "dt": "FF"}]}, {"type": "feat", "id": "F02", "label": "Marketplace", "layer": "Data Layer", "es": 0, "ef": 23, "md": 99, "ntasks": 33, "critical": true, "children": [{"type": "task", "id": "E012", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E013", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E012", "dt": "FS"}, {"type": "task", "id": "E014", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Marketplace review complete", "dep": "E013", "dt": "FS"}, {"type": "task", "id": "E015", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E014", "dt": "FS"}, {"type": "task", "id": "E016", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E015", "dt": "SS"}, {"type": "task", "id": "E017", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E016", "dt": "SS"}, {"type": "task", "id": "E018", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E017", "dt": "FS"}, {"type": "task", "id": "E019", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Marketplace testing complete", "dep": "E018", "dt": "FS"}, {"type": "task", "id": "E020", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E019", "dt": "FS"}, {"type": "task", "id": "E021", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Marketplace deployed", "dep": "E020", "dt": "FS"}, {"type": "task", "id": "E022", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E021", "dt": "FF"}, {"type": "task", "id": "E023", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E024", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E023", "dt": "FS"}, {"type": "task", "id": "E025", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Marketplace review complete", "dep": "E024", "dt": "FS"}, {"type": "task", "id": "E026", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E025", "dt": "FS"}, {"type": "task", "id": "E027", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E026", "dt": "SS"}, {"type": "task", "id": "E028", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E027", "dt": "SS"}, {"type": "task", "id": "E029", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E028", "dt": "FS"}, {"type": "task", "id": "E030", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Marketplace testing complete", "dep": "E029", "dt": "FS"}, {"type": "task", "id": "E031", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E030", "dt": "FS"}, {"type": "task", "id": "E032", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Marketplace deployed", "dep": "E031", "dt": "FS"}, {"type": "task", "id": "E033", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E032", "dt": "FF"}, {"type": "task", "id": "E034", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E035", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E034", "dt": "FS"}, {"type": "task", "id": "E036", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Marketplace review complete", "dep": "E035", "dt": "FS"}, {"type": "task", "id": "E037", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E036", "dt": "FS"}, {"type": "task", "id": "E038", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E037", "dt": "SS"}, {"type": "task", "id": "E039", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E038", "dt": "SS"}, {"type": "task", "id": "E040", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E039", "dt": "FS"}, {"type": "task", "id": "E041", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Marketplace testing complete", "dep": "E040", "dt": "FS"}, {"type": "task", "id": "E042", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E041", "dt": "FS"}, {"type": "task", "id": "E043", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Marketplace deployed", "dep": "E042", "dt": "FS"}, {"type": "task", "id": "E044", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E043", "dt": "FF"}]}, {"type": "feat", "id": "F03", "label": "Workspace", "layer": "Data Layer", "es": 0, "ef": 23, "md": 66, "ntasks": 22, "critical": true, "children": [{"type": "task", "id": "E045", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E046", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E045", "dt": "FS"}, {"type": "task", "id": "E047", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Workspace review complete", "dep": "E046", "dt": "FS"}, {"type": "task", "id": "E048", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E047", "dt": "FS"}, {"type": "task", "id": "E049", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E048", "dt": "SS"}, {"type": "task", "id": "E050", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E049", "dt": "SS"}, {"type": "task", "id": "E051", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E050", "dt": "FS"}, {"type": "task", "id": "E052", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Workspace testing complete", "dep": "E051", "dt": "FS"}, {"type": "task", "id": "E053", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E052", "dt": "FS"}, {"type": "task", "id": "E054", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Workspace deployed", "dep": "E053", "dt": "FS"}, {"type": "task", "id": "E055", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E054", "dt": "FF"}, {"type": "task", "id": "E056", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E057", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E056", "dt": "FS"}, {"type": "task", "id": "E058", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Workspace review complete", "dep": "E057", "dt": "FS"}, {"type": "task", "id": "E059", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E058", "dt": "FS"}, {"type": "task", "id": "E060", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E059", "dt": "SS"}, {"type": "task", "id": "E061", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E060", "dt": "SS"}, {"type": "task", "id": "E062", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E061", "dt": "FS"}, {"type": "task", "id": "E063", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Workspace testing complete", "dep": "E062", "dt": "FS"}, {"type": "task", "id": "E064", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E063", "dt": "FS"}, {"type": "task", "id": "E065", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Workspace deployed", "dep": "E064", "dt": "FS"}, {"type": "task", "id": "E066", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E065", "dt": "FF"}]}, {"type": "feat", "id": "F04", "label": "Comparison AI", "layer": "Data Layer", "es": 0, "ef": 23, "md": 33, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E067", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E068", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E067", "dt": "FS"}, {"type": "task", "id": "E069", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Comparison AI review complete", "dep": "E068", "dt": "FS"}, {"type": "task", "id": "E070", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E069", "dt": "FS"}, {"type": "task", "id": "E071", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E070", "dt": "SS"}, {"type": "task", "id": "E072", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E071", "dt": "SS"}, {"type": "task", "id": "E073", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E072", "dt": "FS"}, {"type": "task", "id": "E074", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Comparison AI testing complete", "dep": "E073", "dt": "FS"}, {"type": "task", "id": "E075", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E074", "dt": "FS"}, {"type": "task", "id": "E076", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Comparison AI deployed", "dep": "E075", "dt": "FS"}, {"type": "task", "id": "E077", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E076", "dt": "FF"}]}, {"type": "feat", "id": "F05", "label": "Operations", "layer": "Data Layer", "es": 0, "ef": 23, "md": 33, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E078", "label": "Define data requirements", "phase": "Define", "es": 0, "ef": 2, "md": 2, "risk": "Low", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E079", "label": "Design schema and relationships", "phase": "Design", "es": 2, "ef": 6, "md": 4, "risk": "Low", "mile": "", "dep": "E078", "dt": "FS"}, {"type": "task", "id": "E080", "label": "Review with engineering/product", "phase": "Review", "es": 6, "ef": 8, "md": 2, "risk": "Low", "mile": "Operations review complete", "dep": "E079", "dt": "FS"}, {"type": "task", "id": "E081", "label": "Implement schema", "phase": "Build", "es": 8, "ef": 14, "md": 6, "risk": "Medium", "mile": "", "dep": "E080", "dt": "FS"}, {"type": "task", "id": "E082", "label": "Create migrations", "phase": "Build", "es": 8, "ef": 10, "md": 2, "risk": "Medium", "mile": "", "dep": "E081", "dt": "SS"}, {"type": "task", "id": "E083", "label": "Configure indexing/constraints", "phase": "Build", "es": 8, "ef": 11, "md": 3, "risk": "Medium", "mile": "", "dep": "E082", "dt": "SS"}, {"type": "task", "id": "E084", "label": "Connect services", "phase": "Build", "es": 11, "ef": 14, "md": 3, "risk": "Low", "mile": "", "dep": "E083", "dt": "FS"}, {"type": "task", "id": "E085", "label": "Unit + integration testing", "phase": "Test", "es": 14, "ef": 18, "md": 4, "risk": "Medium", "mile": "Operations testing complete", "dep": "E084", "dt": "FS"}, {"type": "task", "id": "E086", "label": "Optimize queries", "phase": "Test", "es": 18, "ef": 21, "md": 3, "risk": "Low", "mile": "", "dep": "E085", "dt": "FS"}, {"type": "task", "id": "E087", "label": "Deploy to environments", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "High", "mile": "Operations deployed", "dep": "E086", "dt": "FS"}, {"type": "task", "id": "E088", "label": "Create technical documentation", "phase": "Deploy", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E087", "dt": "FF"}]}, {"type": "feat", "id": "F06", "label": "Authentication", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E089", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E090", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E089", "dt": "FS"}, {"type": "task", "id": "E091", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Authentication review complete", "dep": "E090", "dt": "FS"}, {"type": "task", "id": "E092", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E091", "dt": "FS"}, {"type": "task", "id": "E093", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E092", "dt": "FS"}, {"type": "task", "id": "E094", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E093", "dt": "FS"}, {"type": "task", "id": "E095", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Authentication testing complete", "dep": "E094", "dt": "FS"}, {"type": "task", "id": "E096", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Authentication testing complete", "dep": "E095", "dt": "FS"}, {"type": "task", "id": "E097", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E096", "dt": "FS"}, {"type": "task", "id": "E098", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Authentication deployed", "dep": "E097", "dt": "FS"}, {"type": "task", "id": "E099", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E098", "dt": "FF"}]}, {"type": "feat", "id": "F07", "label": "Authorization", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E100", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E101", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E100", "dt": "FS"}, {"type": "task", "id": "E102", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Authorization review complete", "dep": "E101", "dt": "FS"}, {"type": "task", "id": "E103", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E102", "dt": "FS"}, {"type": "task", "id": "E104", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E103", "dt": "FS"}, {"type": "task", "id": "E105", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E104", "dt": "FS"}, {"type": "task", "id": "E106", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Authorization testing complete", "dep": "E105", "dt": "FS"}, {"type": "task", "id": "E107", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Authorization testing complete", "dep": "E106", "dt": "FS"}, {"type": "task", "id": "E108", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E107", "dt": "FS"}, {"type": "task", "id": "E109", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Authorization deployed", "dep": "E108", "dt": "FS"}, {"type": "task", "id": "E110", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E109", "dt": "FF"}]}, {"type": "feat", "id": "F08", "label": "Role Management", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E111", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E112", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E111", "dt": "FS"}, {"type": "task", "id": "E113", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Role Management review complete", "dep": "E112", "dt": "FS"}, {"type": "task", "id": "E114", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E113", "dt": "FS"}, {"type": "task", "id": "E115", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E114", "dt": "FS"}, {"type": "task", "id": "E116", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E115", "dt": "FS"}, {"type": "task", "id": "E117", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Role Management testing complete", "dep": "E116", "dt": "FS"}, {"type": "task", "id": "E118", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Role Management testing complete", "dep": "E117", "dt": "FS"}, {"type": "task", "id": "E119", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E118", "dt": "FS"}, {"type": "task", "id": "E120", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Role Management deployed", "dep": "E119", "dt": "FS"}, {"type": "task", "id": "E121", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E120", "dt": "FF"}]}, {"type": "feat", "id": "F09", "label": "Supplier Discovery API", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E122", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E123", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E122", "dt": "FS"}, {"type": "task", "id": "E124", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Supplier Discovery API review complete", "dep": "E123", "dt": "FS"}, {"type": "task", "id": "E125", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E124", "dt": "FS"}, {"type": "task", "id": "E126", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E125", "dt": "FS"}, {"type": "task", "id": "E127", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E126", "dt": "FS"}, {"type": "task", "id": "E128", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Supplier Discovery API testing complete", "dep": "E127", "dt": "FS"}, {"type": "task", "id": "E129", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Supplier Discovery API testing complete", "dep": "E128", "dt": "FS"}, {"type": "task", "id": "E130", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E129", "dt": "FS"}, {"type": "task", "id": "E131", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Supplier Discovery API deployed", "dep": "E130", "dt": "FS"}, {"type": "task", "id": "E132", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E131", "dt": "FF"}]}, {"type": "feat", "id": "F10", "label": "RFQ API", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E133", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E134", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E133", "dt": "FS"}, {"type": "task", "id": "E135", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "RFQ API review complete", "dep": "E134", "dt": "FS"}, {"type": "task", "id": "E136", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E135", "dt": "FS"}, {"type": "task", "id": "E137", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E136", "dt": "FS"}, {"type": "task", "id": "E138", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E137", "dt": "FS"}, {"type": "task", "id": "E139", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "RFQ API testing complete", "dep": "E138", "dt": "FS"}, {"type": "task", "id": "E140", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "RFQ API testing complete", "dep": "E139", "dt": "FS"}, {"type": "task", "id": "E141", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E140", "dt": "FS"}, {"type": "task", "id": "E142", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "RFQ API deployed", "dep": "E141", "dt": "FS"}, {"type": "task", "id": "E143", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E142", "dt": "FF"}]}, {"type": "feat", "id": "F11", "label": "Meeting API", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E144", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E145", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E144", "dt": "FS"}, {"type": "task", "id": "E146", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Meeting API review complete", "dep": "E145", "dt": "FS"}, {"type": "task", "id": "E147", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E146", "dt": "FS"}, {"type": "task", "id": "E148", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E147", "dt": "FS"}, {"type": "task", "id": "E149", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E148", "dt": "FS"}, {"type": "task", "id": "E150", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Meeting API testing complete", "dep": "E149", "dt": "FS"}, {"type": "task", "id": "E151", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Meeting API testing complete", "dep": "E150", "dt": "FS"}, {"type": "task", "id": "E152", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E151", "dt": "FS"}, {"type": "task", "id": "E153", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Meeting API deployed", "dep": "E152", "dt": "FS"}, {"type": "task", "id": "E154", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E153", "dt": "FF"}]}, {"type": "feat", "id": "F12", "label": "Upload API", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E155", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E156", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E155", "dt": "FS"}, {"type": "task", "id": "E157", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Upload API review complete", "dep": "E156", "dt": "FS"}, {"type": "task", "id": "E158", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E157", "dt": "FS"}, {"type": "task", "id": "E159", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E158", "dt": "FS"}, {"type": "task", "id": "E160", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E159", "dt": "FS"}, {"type": "task", "id": "E161", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Upload API testing complete", "dep": "E160", "dt": "FS"}, {"type": "task", "id": "E162", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Upload API testing complete", "dep": "E161", "dt": "FS"}, {"type": "task", "id": "E163", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E162", "dt": "FS"}, {"type": "task", "id": "E164", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Upload API deployed", "dep": "E163", "dt": "FS"}, {"type": "task", "id": "E165", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E164", "dt": "FF"}]}, {"type": "feat", "id": "F13", "label": "Notification Service", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E166", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E167", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E166", "dt": "FS"}, {"type": "task", "id": "E168", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Notification Service review complete", "dep": "E167", "dt": "FS"}, {"type": "task", "id": "E169", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E168", "dt": "FS"}, {"type": "task", "id": "E170", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E169", "dt": "FS"}, {"type": "task", "id": "E171", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E170", "dt": "FS"}, {"type": "task", "id": "E172", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Notification Service testing complete", "dep": "E171", "dt": "FS"}, {"type": "task", "id": "E173", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Notification Service testing complete", "dep": "E172", "dt": "FS"}, {"type": "task", "id": "E174", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E173", "dt": "FS"}, {"type": "task", "id": "E175", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Notification Service deployed", "dep": "E174", "dt": "FS"}, {"type": "task", "id": "E176", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E175", "dt": "FF"}]}, {"type": "feat", "id": "F14", "label": "Deal Tracking API", "layer": "Backend APIs", "es": 21, "ef": 57, "md": 38, "ntasks": 11, "critical": true, "children": [{"type": "task", "id": "E177", "label": "Define API requirements", "phase": "Define", "es": 21, "ef": 23, "md": 2, "risk": "Low", "mile": "", "dep": "E088", "dt": "SS"}, {"type": "task", "id": "E178", "label": "Design API contracts", "phase": "Design", "es": 23, "ef": 26, "md": 3, "risk": "Low", "mile": "", "dep": "E177", "dt": "FS"}, {"type": "task", "id": "E179", "label": "Review architecture", "phase": "Review", "es": 26, "ef": 28, "md": 2, "risk": "Low", "mile": "Deal Tracking API review complete", "dep": "E178", "dt": "FS"}, {"type": "task", "id": "E180", "label": "Implement backend service", "phase": "Build", "es": 28, "ef": 36, "md": 8, "risk": "Medium", "mile": "", "dep": "E179", "dt": "FS"}, {"type": "task", "id": "E181", "label": "Integrate with database", "phase": "Build", "es": 36, "ef": 40, "md": 4, "risk": "High", "mile": "", "dep": "E180", "dt": "FS"}, {"type": "task", "id": "E182", "label": "Integrate external services", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E181", "dt": "FS"}, {"type": "task", "id": "E183", "label": "Write automated tests", "phase": "Test", "es": 44, "ef": 49, "md": 5, "risk": "Medium", "mile": "Deal Tracking API testing complete", "dep": "E182", "dt": "FS"}, {"type": "task", "id": "E184", "label": "Security testing", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "High", "mile": "Deal Tracking API testing complete", "dep": "E183", "dt": "FS"}, {"type": "task", "id": "E185", "label": "Performance tuning", "phase": "Test", "es": 52, "ef": 55, "md": 3, "risk": "High", "mile": "", "dep": "E184", "dt": "FS"}, {"type": "task", "id": "E186", "label": "Deploy", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "High", "mile": "Deal Tracking API deployed", "dep": "E185", "dt": "FS"}, {"type": "task", "id": "E187", "label": "Document", "phase": "Deploy", "es": 55, "ef": 57, "md": 2, "risk": "Low", "mile": "", "dep": "E186", "dt": "FF"}]}, {"type": "feat", "id": "F15", "label": "Discovery Pages", "layer": "Frontend", "es": 23, "ef": 54, "md": 31, "ntasks": 9, "critical": false, "children": [{"type": "task", "id": "E188", "label": "Define UI requirements", "phase": "Define", "es": 23, "ef": 25, "md": 2, "risk": "Low", "mile": "", "dep": "E178", "dt": "SS"}, {"type": "task", "id": "E189", "label": "Design screens", "phase": "Design", "es": 25, "ef": 30, "md": 5, "risk": "Low", "mile": "", "dep": "E188", "dt": "FS"}, {"type": "task", "id": "E190", "label": "Review UX", "phase": "Review", "es": 30, "ef": 32, "md": 2, "risk": "Low", "mile": "Discovery Pages review complete", "dep": "E189", "dt": "FS"}, {"type": "task", "id": "E191", "label": "Build components", "phase": "Build", "es": 32, "ef": 40, "md": 8, "risk": "Medium", "mile": "", "dep": "E190", "dt": "FS"}, {"type": "task", "id": "E192", "label": "Integrate APIs", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E191", "dt": "FS"}, {"type": "task", "id": "E193", "label": "Accessibility pass", "phase": "Test", "es": 44, "ef": 46, "md": 2, "risk": "Medium", "mile": "", "dep": "E192", "dt": "FS"}, {"type": "task", "id": "E194", "label": "Cross-browser testing", "phase": "Test", "es": 46, "ef": 49, "md": 3, "risk": "Medium", "mile": "Discovery Pages testing complete", "dep": "E193", "dt": "FS"}, {"type": "task", "id": "E195", "label": "Fix defects", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "Low", "mile": "", "dep": "E194", "dt": "FS"}, {"type": "task", "id": "E196", "label": "Deploy", "phase": "Deploy", "es": 52, "ef": 54, "md": 2, "risk": "High", "mile": "Discovery Pages deployed", "dep": "E195", "dt": "FS"}]}, {"type": "feat", "id": "F16", "label": "RFQ Screens", "layer": "Frontend", "es": 23, "ef": 54, "md": 31, "ntasks": 9, "critical": false, "children": [{"type": "task", "id": "E197", "label": "Define UI requirements", "phase": "Define", "es": 23, "ef": 25, "md": 2, "risk": "Low", "mile": "", "dep": "E178", "dt": "SS"}, {"type": "task", "id": "E198", "label": "Design screens", "phase": "Design", "es": 25, "ef": 30, "md": 5, "risk": "Low", "mile": "", "dep": "E197", "dt": "FS"}, {"type": "task", "id": "E199", "label": "Review UX", "phase": "Review", "es": 30, "ef": 32, "md": 2, "risk": "Low", "mile": "RFQ Screens review complete", "dep": "E198", "dt": "FS"}, {"type": "task", "id": "E200", "label": "Build components", "phase": "Build", "es": 32, "ef": 40, "md": 8, "risk": "Medium", "mile": "", "dep": "E199", "dt": "FS"}, {"type": "task", "id": "E201", "label": "Integrate APIs", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E200", "dt": "FS"}, {"type": "task", "id": "E202", "label": "Accessibility pass", "phase": "Test", "es": 44, "ef": 46, "md": 2, "risk": "Medium", "mile": "", "dep": "E201", "dt": "FS"}, {"type": "task", "id": "E203", "label": "Cross-browser testing", "phase": "Test", "es": 46, "ef": 49, "md": 3, "risk": "Medium", "mile": "RFQ Screens testing complete", "dep": "E202", "dt": "FS"}, {"type": "task", "id": "E204", "label": "Fix defects", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "Low", "mile": "", "dep": "E203", "dt": "FS"}, {"type": "task", "id": "E205", "label": "Deploy", "phase": "Deploy", "es": 52, "ef": 54, "md": 2, "risk": "High", "mile": "RFQ Screens deployed", "dep": "E204", "dt": "FS"}]}, {"type": "feat", "id": "F17", "label": "Meeting Workspace", "layer": "Frontend", "es": 23, "ef": 54, "md": 31, "ntasks": 9, "critical": false, "children": [{"type": "task", "id": "E206", "label": "Define UI requirements", "phase": "Define", "es": 23, "ef": 25, "md": 2, "risk": "Low", "mile": "", "dep": "E178", "dt": "SS"}, {"type": "task", "id": "E207", "label": "Design screens", "phase": "Design", "es": 25, "ef": 30, "md": 5, "risk": "Low", "mile": "", "dep": "E206", "dt": "FS"}, {"type": "task", "id": "E208", "label": "Review UX", "phase": "Review", "es": 30, "ef": 32, "md": 2, "risk": "Low", "mile": "Meeting Workspace review complete", "dep": "E207", "dt": "FS"}, {"type": "task", "id": "E209", "label": "Build components", "phase": "Build", "es": 32, "ef": 40, "md": 8, "risk": "Medium", "mile": "", "dep": "E208", "dt": "FS"}, {"type": "task", "id": "E210", "label": "Integrate APIs", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E209", "dt": "FS"}, {"type": "task", "id": "E211", "label": "Accessibility pass", "phase": "Test", "es": 44, "ef": 46, "md": 2, "risk": "Medium", "mile": "", "dep": "E210", "dt": "FS"}, {"type": "task", "id": "E212", "label": "Cross-browser testing", "phase": "Test", "es": 46, "ef": 49, "md": 3, "risk": "Medium", "mile": "Meeting Workspace testing complete", "dep": "E211", "dt": "FS"}, {"type": "task", "id": "E213", "label": "Fix defects", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "Low", "mile": "", "dep": "E212", "dt": "FS"}, {"type": "task", "id": "E214", "label": "Deploy", "phase": "Deploy", "es": 52, "ef": 54, "md": 2, "risk": "High", "mile": "Meeting Workspace deployed", "dep": "E213", "dt": "FS"}]}, {"type": "feat", "id": "F18", "label": "Upload Experience", "layer": "Frontend", "es": 23, "ef": 54, "md": 31, "ntasks": 9, "critical": false, "children": [{"type": "task", "id": "E215", "label": "Define UI requirements", "phase": "Define", "es": 23, "ef": 25, "md": 2, "risk": "Low", "mile": "", "dep": "E178", "dt": "SS"}, {"type": "task", "id": "E216", "label": "Design screens", "phase": "Design", "es": 25, "ef": 30, "md": 5, "risk": "Low", "mile": "", "dep": "E215", "dt": "FS"}, {"type": "task", "id": "E217", "label": "Review UX", "phase": "Review", "es": 30, "ef": 32, "md": 2, "risk": "Low", "mile": "Upload Experience review complete", "dep": "E216", "dt": "FS"}, {"type": "task", "id": "E218", "label": "Build components", "phase": "Build", "es": 32, "ef": 40, "md": 8, "risk": "Medium", "mile": "", "dep": "E217", "dt": "FS"}, {"type": "task", "id": "E219", "label": "Integrate APIs", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E218", "dt": "FS"}, {"type": "task", "id": "E220", "label": "Accessibility pass", "phase": "Test", "es": 44, "ef": 46, "md": 2, "risk": "Medium", "mile": "", "dep": "E219", "dt": "FS"}, {"type": "task", "id": "E221", "label": "Cross-browser testing", "phase": "Test", "es": 46, "ef": 49, "md": 3, "risk": "Medium", "mile": "Upload Experience testing complete", "dep": "E220", "dt": "FS"}, {"type": "task", "id": "E222", "label": "Fix defects", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "Low", "mile": "", "dep": "E221", "dt": "FS"}, {"type": "task", "id": "E223", "label": "Deploy", "phase": "Deploy", "es": 52, "ef": 54, "md": 2, "risk": "High", "mile": "Upload Experience deployed", "dep": "E222", "dt": "FS"}]}, {"type": "feat", "id": "F19", "label": "Timeline UI", "layer": "Frontend", "es": 23, "ef": 54, "md": 31, "ntasks": 9, "critical": false, "children": [{"type": "task", "id": "E224", "label": "Define UI requirements", "phase": "Define", "es": 23, "ef": 25, "md": 2, "risk": "Low", "mile": "", "dep": "E178", "dt": "SS"}, {"type": "task", "id": "E225", "label": "Design screens", "phase": "Design", "es": 25, "ef": 30, "md": 5, "risk": "Low", "mile": "", "dep": "E224", "dt": "FS"}, {"type": "task", "id": "E226", "label": "Review UX", "phase": "Review", "es": 30, "ef": 32, "md": 2, "risk": "Low", "mile": "Timeline UI review complete", "dep": "E225", "dt": "FS"}, {"type": "task", "id": "E227", "label": "Build components", "phase": "Build", "es": 32, "ef": 40, "md": 8, "risk": "Medium", "mile": "", "dep": "E226", "dt": "FS"}, {"type": "task", "id": "E228", "label": "Integrate APIs", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E227", "dt": "FS"}, {"type": "task", "id": "E229", "label": "Accessibility pass", "phase": "Test", "es": 44, "ef": 46, "md": 2, "risk": "Medium", "mile": "", "dep": "E228", "dt": "FS"}, {"type": "task", "id": "E230", "label": "Cross-browser testing", "phase": "Test", "es": 46, "ef": 49, "md": 3, "risk": "Medium", "mile": "Timeline UI testing complete", "dep": "E229", "dt": "FS"}, {"type": "task", "id": "E231", "label": "Fix defects", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "Low", "mile": "", "dep": "E230", "dt": "FS"}, {"type": "task", "id": "E232", "label": "Deploy", "phase": "Deploy", "es": 52, "ef": 54, "md": 2, "risk": "High", "mile": "Timeline UI deployed", "dep": "E231", "dt": "FS"}]}, {"type": "feat", "id": "F20", "label": "Admin Portal", "layer": "Frontend", "es": 23, "ef": 54, "md": 31, "ntasks": 9, "critical": false, "children": [{"type": "task", "id": "E233", "label": "Define UI requirements", "phase": "Define", "es": 23, "ef": 25, "md": 2, "risk": "Low", "mile": "", "dep": "E178", "dt": "SS"}, {"type": "task", "id": "E234", "label": "Design screens", "phase": "Design", "es": 25, "ef": 30, "md": 5, "risk": "Low", "mile": "", "dep": "E233", "dt": "FS"}, {"type": "task", "id": "E235", "label": "Review UX", "phase": "Review", "es": 30, "ef": 32, "md": 2, "risk": "Low", "mile": "Admin Portal review complete", "dep": "E234", "dt": "FS"}, {"type": "task", "id": "E236", "label": "Build components", "phase": "Build", "es": 32, "ef": 40, "md": 8, "risk": "Medium", "mile": "", "dep": "E235", "dt": "FS"}, {"type": "task", "id": "E237", "label": "Integrate APIs", "phase": "Build", "es": 40, "ef": 44, "md": 4, "risk": "High", "mile": "", "dep": "E236", "dt": "FS"}, {"type": "task", "id": "E238", "label": "Accessibility pass", "phase": "Test", "es": 44, "ef": 46, "md": 2, "risk": "Medium", "mile": "", "dep": "E237", "dt": "FS"}, {"type": "task", "id": "E239", "label": "Cross-browser testing", "phase": "Test", "es": 46, "ef": 49, "md": 3, "risk": "Medium", "mile": "Admin Portal testing complete", "dep": "E238", "dt": "FS"}, {"type": "task", "id": "E240", "label": "Fix defects", "phase": "Test", "es": 49, "ef": 52, "md": 3, "risk": "Low", "mile": "", "dep": "E239", "dt": "FS"}, {"type": "task", "id": "E241", "label": "Deploy", "phase": "Deploy", "es": 52, "ef": 54, "md": 2, "risk": "High", "mile": "Admin Portal deployed", "dep": "E240", "dt": "FS"}]}, {"type": "feat", "id": "F21", "label": "Infrastructure", "layer": "Infrastructure", "es": 0, "ef": 46, "md": 46, "ntasks": 8, "critical": true, "children": [{"type": "task", "id": "E242", "label": "Provision environments", "phase": "Build", "es": 0, "ef": 5, "md": 5, "risk": "Medium", "mile": "", "dep": "E001", "dt": "SS"}, {"type": "task", "id": "E243", "label": "Configure hosting", "phase": "Build", "es": 5, "ef": 10, "md": 5, "risk": "Medium", "mile": "", "dep": "E242", "dt": "FS"}, {"type": "task", "id": "E244", "label": "Configure monitoring", "phase": "Build", "es": 10, "ef": 16, "md": 6, "risk": "Medium", "mile": "", "dep": "E243", "dt": "FS"}, {"type": "task", "id": "E245", "label": "Configure logging", "phase": "Build", "es": 16, "ef": 21, "md": 5, "risk": "Medium", "mile": "", "dep": "E244", "dt": "FS"}, {"type": "task", "id": "E246", "label": "Configure backups", "phase": "Build", "es": 21, "ef": 26, "md": 5, "risk": "Medium", "mile": "", "dep": "E245", "dt": "FS"}, {"type": "task", "id": "E247", "label": "Configure CI/CD", "phase": "Build", "es": 26, "ef": 34, "md": 8, "risk": "Medium", "mile": "", "dep": "E246", "dt": "FS"}, {"type": "task", "id": "E248", "label": "Security hardening", "phase": "Build", "es": 34, "ef": 40, "md": 6, "risk": "High", "mile": "", "dep": "E247", "dt": "FS"}, {"type": "task", "id": "E249", "label": "Disaster recovery setup", "phase": "Build", "es": 40, "ef": 46, "md": 6, "risk": "High", "mile": "", "dep": "E248", "dt": "FS"}]}];
+
+const PHASE_C = {
+  Define:'#a5b4fc', Design:'#818cf8', Review:'#6366f1',
+  Build:'#34d399', Test:'#fbbf24', Deploy:'#f87171'
+};
+const RISK_DOT = {
+  'Very High':'#f87171','High':'#f59e0b','Medium':'#34d399','Low':'#60a5fa'
+};
+const SEC_CFG = {
+  'Data Layer':    {acc:'#0d7a55', bg:'#f0fff8', barC:'#4B45B2'},
+  'Backend APIs':  {acc:'#4f46e5', bg:'#f5f3ff', barC:'#4f46e5'},
+  'Frontend':      {acc:'#c2410c', bg:'#fff7ed', barC:'#1B9E75'},
+  'Infrastructure':{acc:'#57606a', bg:'#f6f8fa', barC:'#57606a'},
+};
+const CRIT_C   = '#4B45B2';
+const NONCRIT_C= '#1B9E75';
+const INFRA_C  = '#57606a';
+
+let weekW = 72;
+let activePhases = new Set(['Define','Design','Review','Build','Test','Deploy']);
+let riskFilter = 'all';
+let expandedFeats = new Set(DATA.map(f => f.id));  // all expanded by default
+
+const xof = d => (d / PROJ) * (WEEKS * weekW);
+
+function riskClass(r){ return 'risk-' + r.replace(' ',''); }
+
+function buildAxis() {
+  const ax = document.createElement('div');
+  ax.className = 'axis-row';
+  ax.innerHTML = `<div class="axis-label"><span>Feature / Task</span></div>`;
+  const aw = document.createElement('div');
+  aw.className = 'axis-weeks';
+  for (let w=0; w<WEEKS; w++) {
+    const wc = document.createElement('div');
+    wc.className = 'week-cell' + (w%4===0?' month-start':'');
+    wc.style.minWidth = weekW+'px'; wc.style.width = weekW+'px';
+    const m = Math.floor(w/4)+1;
+    wc.innerHTML = `<div class="month-label">${w%4===0?'Month '+m:''}</div><div class="week-label">W${w+1}</div>`;
+    aw.appendChild(wc);
+  }
+  ax.appendChild(aw);
+  ax.innerHTML += `<div class="axis-risk"><span>Risk</span></div>`;
+  return ax;
+}
+
+function buildGridCols(height) {
+  const frag = document.createDocumentFragment();
+  for (let w=0; w<=WEEKS; w++) {
+    const g = document.createElement('div');
+    g.className = 'grid-col' + (w%4===0?' month-start':'');
+    g.style.left = xof(w*PROJ/WEEKS)+'px';
+    g.style.height = height+'px';
+    frag.appendChild(g);
+  }
+  return frag;
+}
+
+function makeFeatBar(feat) {
+  const bc = feat.layer==='Infrastructure' ? INFRA_C : (feat.critical ? CRIT_C : NONCRIT_C);
+  const x0=xof(feat.es), x1=xof(feat.ef), bw=Math.max(x1-x0,6);
+  const durW = ((feat.ef-feat.es)/5).toFixed(1).replace('.0','');
+  const bar = document.createElement('div');
+  bar.className='feat-bar';
+  bar.style.left=x0+'px'; bar.style.width=bw+'px'; bar.style.background=bc;
+  if(bw>36) bar.textContent=durW+'w';
+  bar.dataset.tip=JSON.stringify({
+    title:feat.label, layer:feat.layer,
+    span:`W${Math.ceil(feat.es/5)+1}–W${Math.ceil(feat.ef/5)}`,
+    md:feat.md, tasks:feat.ntasks
+  });
+  // meta label after bar
+  const meta = document.createElement('span');
+  meta.className='feat-meta';
+  meta.style.left=(x0+bw+6)+'px';
+  meta.textContent=feat.ntasks+'t · '+feat.md+'md';
+  return {bar, meta};
+}
+
+function makeTaskBar(task) {
+  const ph = task.phase;
+  if (!activePhases.has(ph)) return null;
+  const x0=xof(task.es), x1=xof(task.ef), bw=Math.max(x1-x0,3);
+  const bar = document.createElement('div');
+  bar.className='task-bar';
+  bar.style.cssText=`left:${x0}px;width:${bw}px;background:${PHASE_C[ph]||'#aaa'}`;
+  if(bw>22){
+    const lbl=document.createElement('span');
+    lbl.className='task-bar-label';
+    lbl.textContent=task.md+'d';
+    bar.appendChild(lbl);
+  }
+  bar.dataset.tip=JSON.stringify({
+    title:task.label, id:task.id, phase:task.phase,
+    span:`d${task.es}–d${task.ef}`,
+    md:task.md, risk:task.risk,
+    dep:task.dep, dt:task.dt,
+    mile:task.mile
+  });
+  // milestone diamond
+  if(task.mile){
+    const m=document.createElement('div');
+    m.className='task-mile';
+    m.style.left=(x1-4)+'px';
+    m.style.top='8px';
+    m.title=task.mile;
+    bar.after(m);
+    return {bar, mile:m};
+  }
+  return {bar};
+}
+
+function buildFeatGroup(feat) {
+  const cfg = SEC_CFG[feat.layer]||{acc:'#555',barC:'#555'};
+  const frag = document.createDocumentFragment();
+
+  // ── feature row ──────────────────────────────────────────────
+  const fr = document.createElement('div');
+  fr.className='feat-row' + (expandedFeats.has(feat.id)?' expanded':'');
+  fr.dataset.featId=feat.id;
+
+  const fl = document.createElement('div');
+  fl.className='feat-label';
+  fl.style.color=cfg.acc;
+  fl.innerHTML=`<span class="feat-id">${feat.id}</span>
+    <span class="feat-chevron">▶</span>
+    <span>${feat.label}</span>`;
+  fr.appendChild(fl);
+
+  const fc = document.createElement('div');
+  fc.className='feat-chart';
+  const {bar, meta} = makeFeatBar(feat);
+  fc.appendChild(bar);
+  fc.appendChild(meta);
+  fr.appendChild(fc);
+
+  const fisk = document.createElement('div');
+  fisk.className='feat-risk';
+  fisk.innerHTML=`<span class="risk-pill ${riskClass(feat.children[0]?.risk||'Low')}">${feat.children[0]?.risk||'Low'}</span>`;
+  fr.appendChild(fisk);
+
+  // ── task rows ─────────────────────────────────────────────────
+  const tbody = document.createElement('div');
+  tbody.className='task-rows';
+  tbody.style.display = expandedFeats.has(feat.id) ? 'block' : 'none';
+
+  feat.children.forEach(task => {
+    if(riskFilter!=='all' && task.risk!==riskFilter) return;
+    const tr = document.createElement('div');
+    tr.className='task-row';
+
+    const tl = document.createElement('div');
+    tl.className='task-label';
+    tl.innerHTML=`<span class="task-tid">${task.id}</span>
+      <span class="task-name" title="${task.label}">${task.label}</span>`;
+    tr.appendChild(tl);
+
+    const tc = document.createElement('div');
+    tc.className='task-chart';
+    const res = makeTaskBar(task);
+    if(res) {
+      tc.appendChild(res.bar);
+      if(res.mile) tc.appendChild(res.mile);
+      // dep type badge
+      if(task.dt && task.dt!=='-'){
+        const dt=document.createElement('span');
+        dt.className='task-dep-type';
+        dt.style.left=(xof(task.es)-18)+'px';
+        dt.textContent=task.dt;
+        tc.appendChild(dt);
+      }
+    }
+    tr.appendChild(tc);
+
+    const trisk = document.createElement('div');
+    trisk.className='task-risk';
+    trisk.innerHTML=`<span class="risk-dot" style="background:${RISK_DOT[task.risk]||'#aaa'}"></span>`;
+    tr.appendChild(trisk);
+
+    tbody.appendChild(tr);
+  });
+
+  fr.addEventListener('click', () => {
+    const open = tbody.style.display!=='none';
+    tbody.style.display = open ? 'none' : 'block';
+    fr.classList.toggle('expanded', !open);
+    if(!open) expandedFeats.add(feat.id); else expandedFeats.delete(feat.id);
+  });
+
+  frag.appendChild(fr);
+  frag.appendChild(tbody);
+  return frag;
+}
+
+function buildSection(layer, feats) {
+  const cfg = SEC_CFG[layer]||{acc:'#555',bg:'#f6f8fa',barC:'#555'};
+  const frag = document.createDocumentFragment();
+
+  // section header
+  const sr = document.createElement('div');
+  sr.className='sec-row';
+  sr.style.background=cfg.bg;
+
+  const sl = document.createElement('div');
+  sl.className='sec-label';
+  sl.style.background=cfg.bg;
+  sl.style.color=cfg.acc;
+  const totalMd = feats.reduce((s,f)=>s+f.md,0);
+  const totalT  = feats.reduce((s,f)=>s+f.ntasks,0);
+  sl.innerHTML=`<span class="sec-accent" style="background:${cfg.acc}"></span>
+    ${layer}
+    <span class="sec-meta">${feats.length} features · ${totalMd} md</span>`;
+  sr.appendChild(sl);
+
+  const sc = document.createElement('div');
+  sc.className='sec-chart';
+  const es=Math.min(...feats.map(f=>f.es)), ef=Math.max(...feats.map(f=>f.ef));
+  const sb=document.createElement('div');
+  sb.className='sec-bar-bg';
+  sb.style.cssText=`left:${xof(es)}px;width:${xof(ef)-xof(es)}px;background:${cfg.barC}`;
+  sc.appendChild(sb);
+  sr.appendChild(sc);
+
+  const sisk = document.createElement('div');
+  sisk.className='sec-risk';
+  sr.appendChild(sisk);
+
+  frag.appendChild(sr);
+  feats.forEach(f => frag.appendChild(buildFeatGroup(f)));
+  return frag;
+}
+
+function render() {
+  const inner = document.getElementById('ganttInner');
+  inner.innerHTML='';
+  inner.style.minWidth=(280+WEEKS*weekW+100)+'px';
+
+  const layerOrder=['Data Layer','Backend APIs','Frontend','Infrastructure'];
+  const byLayer={};
+  DATA.forEach(f => { byLayer[f.layer]=(byLayer[f.layer]||[]); byLayer[f.layer].push(f); });
+
+  inner.appendChild(buildAxis());
+
+  layerOrder.forEach(layer => {
+    if(!byLayer[layer]) return;
+    inner.appendChild(buildSection(layer, byLayer[layer]));
+  });
+
+  // attach tooltip listeners
+  inner.querySelectorAll('[data-tip]').forEach(el => {
+    el.addEventListener('mouseenter', e => showTip(e, el.dataset.tip));
+    el.addEventListener('mousemove',  e => moveTip(e));
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+// ── tooltip ────────────────────────────────────────────────────
+const tip = document.getElementById('tooltip');
+function showTip(e, json){
+  const d = JSON.parse(json);
+  let html = `<div class="tooltip-title">${d.title}</div>`;
+  if(d.layer)  html+=`<div>Layer: ${d.layer}</div>`;
+  if(d.span)   html+=`<div>Timeline: ${d.span}</div>`;
+  if(d.md)     html+=`<div>Effort: ${d.md} man-days</div>`;
+  if(d.tasks)  html+=`<div>Tasks: ${d.tasks}</div>`;
+  if(d.phase)  html+=`<div>Phase: ${d.phase}</div>`;
+  if(d.risk)   html+=`<div>Risk: ${d.risk}</div>`;
+  if(d.dep&&d.dep!=='START') html+=`<div>Depends on: ${d.dep} (${d.dt})</div>`;
+  if(d.mile)   html+=`<div style="margin-top:4px;color:#fbbf24">◆ ${d.mile}</div>`;
+  tip.innerHTML=html;
+  tip.style.display='block';
+  moveTip(e);
+}
+function moveTip(e){
+  const x=e.clientX+14, y=e.clientY-10;
+  tip.style.left=Math.min(x,window.innerWidth-280)+'px';
+  tip.style.top=Math.min(y,window.innerHeight-160)+'px';
+}
+function hideTip(){ tip.style.display='none'; }
+
+// ── controls ───────────────────────────────────────────────────
+document.getElementById('zoomSlider').addEventListener('input', function(){
+  weekW=+this.value;
+  document.getElementById('zoomLabel').textContent=weekW+'px';
+  render();
+});
+document.getElementById('riskFilter').addEventListener('change', function(){
+  riskFilter=this.value; render();
+});
+document.getElementById('btnExpAll').addEventListener('click', function(){
+  expandedFeats=new Set(DATA.map(f=>f.id));
+  this.classList.add('active');
+  document.getElementById('btnColAll').classList.remove('active');
+  render();
+});
+document.getElementById('btnColAll').addEventListener('click', function(){
+  expandedFeats=new Set();
+  this.classList.add('active');
+  document.getElementById('btnExpAll').classList.remove('active');
+  render();
+});
+
+// phase filter chips
+document.getElementById('phaseFilters').addEventListener('click', e => {
+  const chip = e.target.closest('.phase-chip');
+  if(!chip) return;
+  const ph = chip.dataset.phase;
+  if(activePhases.has(ph)){ activePhases.delete(ph); chip.classList.remove('on'); }
+  else { activePhases.add(ph); chip.classList.add('on'); }
+  render();
+});
+
+// initial render
+render();
+</script>
+</body>
+</html>
